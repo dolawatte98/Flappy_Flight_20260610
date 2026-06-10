@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Flappy Flight — A Flappy Bird Style Game</title>
+<style>
+/* ============================================================
+   FLAPPY FLIGHT — Single-file game
+   Pure HTML / CSS / JS. No libraries. No external assets.
+   ============================================================ */
+
+:root{
+  --ink:#1b2330;
+  --paper:#0e1422;
+  --gold:#ffc83d;
+  --coral:#ff6b6b;
+  --mint:#3ddc97;
+  --sky-a:#7ad7ff;
+  --sky-b:#3a8dff;
+  --panel:rgba(15,22,38,.86);
+  --glass:rgba(255,255,255,.08);
+  --radius:22px;
+  --font-display:"Trebuchet MS","Segoe UI Black","Arial Black",system-ui,sans-serif;
+  --font-body:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+}
+
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+
+html,body{height:100%;}
+body{
+  font-family:var(--font-body);
+  background:radial-gradient(120% 120% at 50% 0%, #1c2b4d 0%, #0e1422 60%, #090d17 100%);
+  display:flex;align-items:center;justify-content:center;
+  overflow:hidden;
+  touch-action:manipulation;
+  user-select:none;-webkit-user-select:none;
+}
+
+/* ---------- Stage: keeps a phone-friendly aspect ratio on every device ---------- */
+#stage{
+  position:relative;
+  width:min(100vw, calc(100vh * 0.625), 560px);
+  height:min(100vh, calc(100vw * 1.6), 900px);
+  border-radius:var(--radius);
+  overflow:hidden;
+  box-shadow:0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06) inset;
+}
+@media (max-width:600px), (max-height:700px){
+  #stage{width:100vw;height:100vh;height:100dvh;border-radius:0;}
+}
+
+canvas{display:block;width:100%;height:100%;}
+
+/* ---------- HUD ---------- */
+#hud{
+  position:absolute;inset:0;pointer-events:none;
+  display:flex;flex-direction:column;
+}
+#scoreBig{
+  margin-top:max(18px, env(safe-area-inset-top));
+  text-align:center;
+  font-family:var(--font-display);
+  font-size:clamp(44px,12vmin,72px);
+  font-weight:900;color:#fff;
+  text-shadow:0 4px 0 rgba(0,0,0,.25), 0 10px 30px rgba(0,0,0,.35);
+  opacity:0;transform:scale(.6);
+  transition:opacity .3s, transform .3s cubic-bezier(.2,1.6,.4,1);
+}
+#scoreBig.show{opacity:1;transform:scale(1);}
+#scoreBig.pop{animation:pop .28s cubic-bezier(.2,1.8,.4,1);}
+@keyframes pop{40%{transform:scale(1.28)}100%{transform:scale(1)}}
+
+#topBar{
+  position:absolute;top:max(14px, env(safe-area-inset-top));left:14px;right:14px;
+  display:flex;justify-content:space-between;align-items:flex-start;
+  pointer-events:none;
+}
+.chip{
+  pointer-events:auto;
+  display:flex;align-items:center;gap:6px;
+  background:var(--panel);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.12);
+  color:#fff;border-radius:999px;
+  padding:8px 12px;font-size:13px;font-weight:600;
+  cursor:pointer;transition:transform .15s, background .15s;
+}
+.chip:hover{transform:translateY(-1px);background:rgba(30,42,68,.9);}
+.chip:active{transform:scale(.94);}
+.chip svg{width:16px;height:16px;fill:currentColor}
+#bestChip{cursor:default;color:var(--gold);}
+
+/* ---------- Toasts (achievements) ---------- */
+#toasts{
+  position:absolute;top:18%;left:0;right:0;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  pointer-events:none;
+}
+.toast{
+  display:flex;align-items:center;gap:10px;
+  background:linear-gradient(135deg,#2b2410,#3c320f);
+  border:1px solid rgba(255,200,61,.55);
+  color:var(--gold);font-weight:700;font-size:14px;
+  border-radius:14px;padding:10px 16px;
+  box-shadow:0 10px 30px rgba(0,0,0,.4), 0 0 24px rgba(255,200,61,.25);
+  animation:toastIn .4s cubic-bezier(.2,1.4,.4,1), toastOut .4s ease 2.6s forwards;
+}
+.toast .badge{font-size:20px;}
+@keyframes toastIn{from{opacity:0;transform:translateY(-14px) scale(.85)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(-10px) scale(.92)}}
+
+/* ---------- Overlay screens ---------- */
+.screen{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:18px;padding:24px;text-align:center;
+  background:linear-gradient(180deg, rgba(8,12,22,.35), rgba(8,12,22,.72));
+  backdrop-filter:blur(3px);
+  opacity:0;pointer-events:none;
+  transition:opacity .35s ease;
+}
+.screen.active{opacity:1;pointer-events:auto;}
+
+.title{
+  font-family:var(--font-display);
+  font-size:clamp(40px,11vmin,64px);
+  font-weight:900;letter-spacing:1px;line-height:1.02;
+  background:linear-gradient(180deg,#fff 20%, var(--gold) 55%, #ff9d3d 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 6px 0 rgba(0,0,0,.28)) drop-shadow(0 16px 40px rgba(255,170,40,.25));
+  animation:floaty 3.2s ease-in-out infinite;
+}
+@keyframes floaty{0%,100%{transform:translateY(0) rotate(-1.5deg)}50%{transform:translateY(-10px) rotate(1.5deg)}}
+.subtitle{color:#bcd0ef;font-size:14px;max-width:300px;line-height:1.5;}
+
+.btn{
+  font-family:var(--font-display);
+  font-size:18px;font-weight:900;letter-spacing:.5px;
+  color:#3c2a00;
+  background:linear-gradient(180deg,#ffe08a,var(--gold) 55%,#ffab2e);
+  border:none;border-radius:999px;
+  padding:16px 42px;cursor:pointer;
+  box-shadow:0 6px 0 #b86f00, 0 18px 38px rgba(255,170,40,.35);
+  transition:transform .12s, box-shadow .12s;
+  animation:pulse 1.8s ease-in-out infinite;
+}
+.btn:hover{transform:translateY(-2px);}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #b86f00, 0 8px 20px rgba(255,170,40,.3);}
+@keyframes pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.12)}}
+
+.btn.ghost{
+  color:#dce7fa;background:var(--glass);
+  border:1px solid rgba(255,255,255,.2);
+  box-shadow:none;animation:none;font-size:15px;padding:12px 26px;
+}
+.btn.ghost:active{transform:scale(.95);}
+
+/* difficulty selector */
+#diffRow{display:flex;gap:8px;}
+.diff{
+  font-weight:700;font-size:14px;color:#c8d6ee;
+  background:var(--glass);border:1px solid rgba(255,255,255,.18);
+  border-radius:12px;padding:10px 18px;cursor:pointer;
+  transition:all .15s;
+}
+.diff:hover{background:rgba(255,255,255,.14);}
+.diff.sel{color:#10261a;background:linear-gradient(180deg,#7df0bd,var(--mint));border-color:transparent;
+  box-shadow:0 4px 0 #1f8f5f, 0 10px 24px rgba(61,220,151,.35);transform:translateY(-2px);}
+
+/* game over card */
+.card{
+  background:var(--panel);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:var(--radius);
+  padding:26px 30px;min-width:min(78%,300px);
+  box-shadow:0 30px 60px rgba(0,0,0,.5);
+  animation:cardIn .45s cubic-bezier(.2,1.4,.4,1);
+}
+@keyframes cardIn{from{opacity:0;transform:translateY(26px) scale(.9)}to{opacity:1;transform:none}}
+.card h2{font-family:var(--font-display);color:var(--coral);font-size:30px;letter-spacing:1px;margin-bottom:14px;
+  text-shadow:0 3px 0 rgba(0,0,0,.3);}
+.statRow{display:flex;justify-content:space-between;gap:30px;color:#9fb2d3;font-size:13px;font-weight:600;
+  padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.12);}
+.statRow:last-of-type{border-bottom:none;}
+.statRow b{color:#fff;font-size:19px;font-family:var(--font-display);}
+.statRow .gold{color:var(--gold);}
+#newBest{display:none;margin-top:6px;color:#10261a;font-weight:900;font-size:13px;
+  background:linear-gradient(180deg,#7df0bd,var(--mint));border-radius:999px;padding:6px 14px;
+  animation:pop .4s cubic-bezier(.2,1.8,.4,1);}
+#medalRow{display:flex;justify-content:center;gap:8px;margin-top:12px;font-size:24px;min-height:30px;}
+#medalRow span{animation:pop .5s cubic-bezier(.2,1.8,.4,1) backwards;}
+#medalRow span:nth-child(2){animation-delay:.12s}
+#medalRow span:nth-child(3){animation-delay:.24s}
+#medalRow span:nth-child(4){animation-delay:.36s}
+
+/* leaderboard panel */
+#lb{
+  position:absolute;top:0;right:0;bottom:0;width:min(78%,290px);
+  background:linear-gradient(200deg,#16213a,#0d1322);
+  border-left:1px solid rgba(255,255,255,.1);
+  box-shadow:-20px 0 60px rgba(0,0,0,.55);
+  transform:translateX(105%);transition:transform .45s cubic-bezier(.3,1.2,.3,1);
+  padding:max(22px, env(safe-area-inset-top)) 20px 20px;
+  display:flex;flex-direction:column;z-index:30;
+}
+#lb.open{transform:translateX(0);}
+#lb h3{font-family:var(--font-display);color:var(--gold);letter-spacing:1px;font-size:20px;margin-bottom:4px;}
+#lb .sub{color:#7e91b4;font-size:12px;margin-bottom:14px;}
+#lbList{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;}
+.lbRow{
+  display:flex;align-items:center;gap:12px;
+  background:var(--glass);border:1px solid rgba(255,255,255,.08);
+  border-radius:12px;padding:10px 14px;color:#e6eefc;
+  opacity:0;transform:translateX(24px);
+  animation:lbIn .4s cubic-bezier(.2,1.3,.4,1) forwards;
+}
+.lbRow:nth-child(1){animation-delay:.05s}.lbRow:nth-child(2){animation-delay:.12s}
+.lbRow:nth-child(3){animation-delay:.19s}.lbRow:nth-child(4){animation-delay:.26s}
+.lbRow:nth-child(5){animation-delay:.33s}
+@keyframes lbIn{to{opacity:1;transform:none}}
+.lbRow .rank{font-family:var(--font-display);font-weight:900;width:24px;color:#8ea4c9;}
+.lbRow:first-child .rank{color:var(--gold);}
+.lbRow .sc{font-family:var(--font-display);font-size:18px;font-weight:900;margin-left:auto;}
+.lbRow .meta{font-size:11px;color:#7e91b4;}
+.lbEmpty{color:#62749a;font-size:13px;text-align:center;margin-top:30px;line-height:1.6;}
+#lbClose{margin-top:12px;}
+
+/* pause screen */
+#pauseScreen .title{font-size:clamp(34px,9vmin,50px);animation:none;
+  background:linear-gradient(180deg,#fff,#9fc3ff);-webkit-background-clip:text;background-clip:text;}
+
+.hint{color:#6f86ad;font-size:12px;letter-spacing:.4px;}
+.kbd{display:inline-block;border:1px solid rgba(255,255,255,.25);border-bottom-width:3px;border-radius:6px;
+  padding:1px 7px;font-size:11px;color:#cfe0fb;background:rgba(255,255,255,.06);margin:0 2px;}
+
+@media (prefers-reduced-motion:reduce){
+  .title,.btn{animation:none}
+}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="game"></canvas>
+
+  <!-- ======================= HUD ======================= -->
+  <div id="hud">
+    <div id="scoreBig">0</div>
+    <div id="topBar">
+      <div style="display:flex;gap:8px">
+        <div class="chip" id="bestChip" title="Best score">
+          <svg viewBox="0 0 24 24"><path d="M12 17.3 6.2 20.6l1.1-6.4L2.6 9.6l6.5-.9L12 2.8l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4z"/></svg>
+          <span id="bestVal">0</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="chip" id="soundBtn" title="Toggle sound (M)" aria-label="Toggle sound">🔊</button>
+        <button class="chip" id="pauseBtn" title="Pause (P)" aria-label="Pause">⏸</button>
+      </div>
+    </div>
+    <div id="toasts"></div>
+  </div>
+
+  <!-- ======================= START SCREEN ======================= -->
+  <div class="screen active" id="startScreen">
+    <div class="title">FLAPPY<br>FLIGHT</div>
+    <div class="subtitle">Glide through the pipes from dawn to dusk. One tap to flap — that's all it takes.</div>
+    <div id="diffRow">
+      <button class="diff" data-diff="easy">Easy</button>
+      <button class="diff sel" data-diff="medium">Medium</button>
+      <button class="diff" data-diff="hard">Hard</button>
+    </div>
+    <button class="btn" id="playBtn">▶ &nbsp;Tap to Play</button>
+    <button class="btn ghost" id="lbBtn">🏆 Leaderboard</button>
+    <div class="hint"><span class="kbd">Space</span>/<span class="kbd">Click</span> flap &nbsp;·&nbsp; <span class="kbd">P</span> pause &nbsp;·&nbsp; <span class="kbd">M</span> mute</div>
+  </div>
+
+  <!-- ======================= GAME OVER SCREEN ======================= -->
+  <div class="screen" id="overScreen">
+    <div class="card">
+      <h2>GAME OVER</h2>
+      <div class="statRow"><span>SCORE</span><b id="finalScore">0</b></div>
+      <div class="statRow"><span>BEST</span><b class="gold" id="finalBest">0</b></div>
+      <div class="statRow"><span>DIFFICULTY</span><b id="finalDiff" style="font-size:14px">Medium</b></div>
+      <div id="medalRow"></div>
+      <div id="newBest">★ NEW BEST SCORE! ★</div>
+    </div>
+    <button class="btn" id="restartBtn">↻ &nbsp;Play Again</button>
+    <button class="btn ghost" id="menuBtn">Main Menu</button>
+  </div>
+
+  <!-- ======================= PAUSE SCREEN ======================= -->
+  <div class="screen" id="pauseScreen">
+    <div class="title">PAUSED</div>
+    <button class="btn" id="resumeBtn">▶ &nbsp;Resume</button>
+    <button class="btn ghost" id="quitBtn">Quit to Menu</button>
+  </div>
+
+  <!-- ======================= LEADERBOARD PANEL ======================= -->
+  <aside id="lb" aria-label="Leaderboard">
+    <h3>🏆 LEADERBOARD</h3>
+    <div class="sub">Your top runs on this device</div>
+    <div id="lbList"></div>
+    <button class="btn ghost" id="lbClose">Close</button>
+  </aside>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   FLAPPY FLIGHT
+   Architecture:
+     Storage  — safe localStorage wrapper (in-memory fallback)
+     AudioFX  — Web Audio synth: SFX + procedural background music
+     World    — parallax sky / sun / stars / clouds / hills / ground
+                with a smooth day↔night cycle driven by score
+     Game     — state machine (MENU / PLAY / PAUSE / OVER),
+                fixed-timestep physics, pipes, particles, HUD
+   All rendering uses logical units (W×H) scaled to the canvas,
+   so gameplay is identical on every screen size.
+   ============================================================ */
+
+/* ---------------- Safe storage (localStorage may be blocked) ---------------- */
+const Storage = (() => {
+  const mem = {};
+  let ok = false;
+  try { localStorage.setItem("__t","1"); localStorage.removeItem("__t"); ok = true; } catch(e){ ok = false; }
+  return {
+    get(k, d){ try { const v = ok ? localStorage.getItem(k) : mem[k]; return v == null ? d : JSON.parse(v); } catch(e){ return d; } },
+    set(k, v){ try { ok ? localStorage.setItem(k, JSON.stringify(v)) : (mem[k] = JSON.stringify(v)); } catch(e){} }
+  };
+})();
+
+/* ---------------- Audio: all sounds synthesized, zero asset files ---------------- */
+const AudioFX = (() => {
+  let ctx = null, master = null, musicGain = null, musicTimer = null, step = 0;
+  let enabled = Storage.get("ff_sound", true);
+
+  function ensure(){
+    if (!ctx){
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
+      musicGain = ctx.createGain(); musicGain.gain.value = .12; musicGain.connect(master);
+    }
+    if (ctx.state === "suspended") ctx.resume();
+    return true;
+  }
+
+  // One-shot tone helper
+  function tone(freq, dur, type, vol, slideTo, when = 0){
+    if (!enabled || !ensure()) return;
+    const t = ctx.currentTime + when;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + .05);
+  }
+
+  // Gentle pentatonic background loop, scheduled note-by-note
+  const SCALE = [261.6, 293.7, 329.6, 392.0, 440.0, 523.3]; // C major pentatonic
+  const PATTERN = [0,2,4,3, 1,3,5,4, 0,3,4,2, 5,4,3,1];
+  function musicTick(){
+    if (!enabled || !ctx) return;
+    const f = SCALE[PATTERN[step % PATTERN.length]];
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "triangle"; o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(.5, t + .03);
+    g.gain.exponentialRampToValueAtTime(.0001, t + .55);
+    o.connect(g); g.connect(musicGain);
+    o.start(t); o.stop(t + .6);
+    // soft bass every 4 steps
+    if (step % 4 === 0){
+      const b = ctx.createOscillator(), bg = ctx.createGain();
+      b.type = "sine"; b.frequency.value = f / 4;
+      bg.gain.setValueAtTime(.35, t); bg.gain.exponentialRampToValueAtTime(.0001, t + .9);
+      b.connect(bg); bg.connect(musicGain); b.start(t); b.stop(t + 1);
+    }
+    step++;
+  }
+
+  return {
+    get enabled(){ return enabled; },
+    toggle(){ enabled = !enabled; Storage.set("ff_sound", enabled); if(!enabled) this.stopMusic(); return enabled; },
+    unlock(){ ensure(); },
+    flap(){ tone(420, .14, "square", .18, 760); },
+    score(){ tone(880, .1, "sine", .2); tone(1318, .16, "sine", .18, null, .08); },
+    hit(){ tone(220, .25, "sawtooth", .3, 90); },
+    over(){ [523,392,330,262].forEach((f,i)=>tone(f, .22, "triangle", .22, null, i*.14)); },
+    badge(){ tone(660,.1,"sine",.2); tone(880,.1,"sine",.2,null,.09); tone(1320,.2,"sine",.22,null,.18); },
+    startMusic(){
+      if (!enabled || !ensure() || musicTimer) return;
+      step = 0; musicTick();
+      musicTimer = setInterval(musicTick, 300);
+    },
+    stopMusic(){ if (musicTimer){ clearInterval(musicTimer); musicTimer = null; } }
+  };
+})();
+
+/* ============================ GAME ============================ */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// Logical playfield — everything in the game thinks in these units
+const W = 480, H = 768;
+const GROUND_H = 86;
+
+let dpr = 1, scaleX = 1, scaleY = 1;
+function resize(){
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const r = canvas.getBoundingClientRect();
+  canvas.width  = Math.round(r.width  * dpr);
+  canvas.height = Math.round(r.height * dpr);
+  scaleX = canvas.width / W;
+  scaleY = canvas.height / H;
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ---------------- Difficulty presets + score-based ramp ---------------- */
+const DIFFS = {
+  easy:   { label:"Easy",   gap:185, speed:148, spawn:1.65, gravity:1350, flap:-420, minGap:150 },
+  medium: { label:"Medium", gap:160, speed:172, spawn:1.45, gravity:1500, flap:-440, minGap:128 },
+  hard:   { label:"Hard",   gap:140, speed:200, spawn:1.30, gravity:1650, flap:-460, minGap:112 }
+};
+let diffKey = Storage.get("ff_diff", "medium");
+if (!DIFFS[diffKey]) diffKey = "medium";
+
+/* Achievements — unlocked badges persist between sessions */
+const ACHIEVEMENTS = [
+  { id:"first",  at:1,   icon:"🐣", name:"First Flap" },
+  { id:"bronze", at:10,  icon:"🥉", name:"Bronze Wings" },
+  { id:"silver", at:25,  icon:"🥈", name:"Silver Wings" },
+  { id:"gold",   at:50,  icon:"🥇", name:"Golden Wings" },
+  { id:"legend", at:100, icon:"👑", name:"Sky Legend" }
+];
+let unlocked = new Set(Storage.get("ff_badges", []));
+
+/* ---------------- Game state ---------------- */
+const STATE = { MENU:0, PLAY:1, PAUSE:2, OVER:3 };
+let state = STATE.MENU;
+
+const bird = { x: W*0.3, y: H*0.45, vy: 0, r: 15, rot: 0, wing: 0 };
+let pipes = [];          // { x, gapY, gapH, w, passed }
+let particles = [];      // { x,y,vx,vy,life,max,color,size }
+let clouds = [];
+let stars = [];
+let score = 0;
+let best  = Storage.get("ff_best", 0);
+let spawnT = 0;
+let groundX = 0;
+let dayT = 0;            // 0 = full day, 1 = full night (smoothly interpolated)
+let dayTarget = 0;
+let shake = 0;
+let runBadges = [];      // badges earned this run (for the game-over card)
+
+/* ---------------- DOM refs ---------------- */
+const $ = id => document.getElementById(id);
+const scoreBig = $("scoreBig"), bestVal = $("bestVal");
+bestVal.textContent = best;
+
+/* ---------------- World decorations ---------------- */
+function initSky(){
+  clouds = [];
+  for (let i = 0; i < 6; i++){
+    clouds.push({ x: Math.random()*W, y: 40 + Math.random()*(H*0.45),
+                  s: .5 + Math.random()*1.1, v: 8 + Math.random()*14 });
+  }
+  stars = [];
+  for (let i = 0; i < 60; i++){
+    stars.push({ x: Math.random()*W, y: Math.random()*(H-GROUND_H)*0.85,
+                 r: Math.random()*1.6 + .4, tw: Math.random()*Math.PI*2 });
+  }
+}
+initSky();
+
+/* ---------------- Helpers ---------------- */
+const lerp = (a,b,t) => a + (b-a)*t;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+function lerpColor(c1, c2, t){
+  return `rgb(${Math.round(lerp(c1[0],c2[0],t))},${Math.round(lerp(c1[1],c2[1],t))},${Math.round(lerp(c1[2],c2[2],t))})`;
+}
+
+/* Current ramped parameters: speed up + tighten gap as score grows */
+function params(){
+  const d = DIFFS[diffKey];
+  const ramp = Math.min(score, 60);
+  return {
+    speed: d.speed + ramp * 1.6,
+    gap:   Math.max(d.minGap, d.gap - ramp * 0.7),
+    spawn: Math.max(0.95, d.spawn - ramp * 0.006),
+    gravity: d.gravity,
+    flap: d.flap
+  };
+}
+
+/* ---------------- Run control ---------------- */
+function resetRun(){
+  bird.y = H*0.45; bird.vy = 0; bird.rot = 0; bird.wing = 0;
+  pipes = []; particles = []; runBadges = [];
+  score = 0; spawnT = 0.6; shake = 0;
+  dayT = 0; dayTarget = 0;
+  scoreBig.textContent = "0";
+}
+
+function startGame(){
+  resetRun();
+  setState(STATE.PLAY);
+  AudioFX.unlock();
+  AudioFX.startMusic();
+  flap();
+}
+
+function setState(s){
+  state = s;
+  $("startScreen").classList.toggle("active", s === STATE.MENU);
+  $("overScreen").classList.toggle("active",  s === STATE.OVER);
+  $("pauseScreen").classList.toggle("active", s === STATE.PAUSE);
+  scoreBig.classList.toggle("show", s === STATE.PLAY);
+  $("pauseBtn").style.visibility = (s === STATE.PLAY) ? "visible" : "hidden";
+}
+setState(STATE.MENU);
+
+function flap(){
+  if (state !== STATE.PLAY) return;
+  bird.vy = params().flap;
+  bird.wing = 1;
+  AudioFX.flap();
+}
+
+function gameOver(){
+  AudioFX.hit(); AudioFX.over(); AudioFX.stopMusic();
+  shake = 14;
+  burst(bird.x, bird.y, 26, ["#ffc83d","#ff6b6b","#ffffff"]);
+  const isBest = score > best;
+  if (isBest){ best = score; Storage.set("ff_best", best); bestVal.textContent = best; }
+  saveToLeaderboard(score);
+  // Fill game-over card
+  $("finalScore").textContent = score;
+  $("finalBest").textContent  = best;
+  $("finalDiff").textContent  = DIFFS[diffKey].label;
+  $("newBest").style.display  = isBest && score > 0 ? "inline-block" : "none";
+  const medals = ACHIEVEMENTS.filter(a => score >= a.at).map(a => `<span title="${a.name}">${a.icon}</span>`).join("");
+  $("medalRow").innerHTML = medals || "<span style='font-size:13px;color:#62749a'>No badges yet — keep flying!</span>";
+  // Stop physics immediately, then fade the overlay in after the crash burst
+  state = STATE.OVER;
+  scoreBig.classList.remove("show");
+  $("pauseBtn").style.visibility = "hidden";
+  setTimeout(() => setState(STATE.OVER), 600);
+}
+
+/* ---------------- Leaderboard (local top 5) ---------------- */
+function saveToLeaderboard(s){
+  if (s <= 0) return;
+  const lb = Storage.get("ff_lb", []);
+  lb.push({ s, d: Date.now(), diff: DIFFS[diffKey].label });
+  lb.sort((a,b)=> b.s - a.s);
+  Storage.set("ff_lb", lb.slice(0,5));
+}
+function renderLeaderboard(){
+  const lb = Storage.get("ff_lb", []);
+  const list = $("lbList");
+  if (!lb.length){
+    list.innerHTML = `<div class="lbEmpty">No scores yet.<br>Your top 5 runs will appear here. 🐦</div>`;
+    return;
+  }
+  list.innerHTML = lb.map((e,i)=>`
+    <div class="lbRow">
+      <span class="rank">${i+1}</span>
+      <span><div>${["🥇","🥈","🥉","🏅","🏅"][i]} Run</div>
+      <div class="meta">${e.diff} · ${new Date(e.d).toLocaleDateString()}</div></span>
+      <span class="sc">${e.s}</span>
+    </div>`).join("");
+}
+
+/* ---------------- Achievements ---------------- */
+function checkBadges(){
+  for (const a of ACHIEVEMENTS){
+    if (score >= a.at && !unlocked.has(a.id)){
+      unlocked.add(a.id);
+      Storage.set("ff_badges", [...unlocked]);
+      runBadges.push(a);
+      AudioFX.badge();
+      const t = document.createElement("div");
+      t.className = "toast";
+      t.innerHTML = `<span class="badge">${a.icon}</span> Achievement: ${a.name}!`;
+      $("toasts").appendChild(t);
+      setTimeout(()=> t.remove(), 3200);
+    }
+  }
+}
+
+/* ---------------- Particles ---------------- */
+function burst(x, y, n, colors){
+  for (let i = 0; i < n; i++){
+    const a = Math.random()*Math.PI*2, sp = 60 + Math.random()*220;
+    particles.push({
+      x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 60,
+      life: 0, max: .5 + Math.random()*.5,
+      color: colors[(Math.random()*colors.length)|0],
+      size: 2 + Math.random()*3.5
+    });
+  }
+}
+
+/* ============================================================
+   UPDATE — fixed-ish timestep physics (clamped dt)
+   ============================================================ */
+function update(dt){
+  const p = params();
+
+  // Bird physics
+  bird.vy += p.gravity * dt;
+  bird.vy = Math.min(bird.vy, 760);
+  bird.y += bird.vy * dt;
+  bird.rot = clamp(bird.vy / 700, -0.5, 1.25); // tilt with velocity
+  bird.wing = Math.max(0, bird.wing - dt*4);
+
+  // Spawn pipes
+  spawnT -= dt;
+  if (spawnT <= 0){
+    spawnT = p.spawn;
+    const margin = 70;
+    const gapY = margin + Math.random() * (H - GROUND_H - margin*2 - p.gap);
+    pipes.push({ x: W + 40, gapY, gapH: p.gap, w: 74, passed: false });
+  }
+
+  // Move pipes, detect pass / collision
+  for (const pi of pipes){
+    pi.x -= p.speed * dt;
+
+    if (!pi.passed && pi.x + pi.w < bird.x - bird.r){
+      pi.passed = true;
+      score++;
+      scoreBig.textContent = score;
+      scoreBig.classList.remove("pop"); void scoreBig.offsetWidth; scoreBig.classList.add("pop");
+      AudioFX.score();
+      burst(bird.x + 24, bird.y, 12, ["#ffc83d","#3ddc97","#7ad7ff","#ffffff"]);
+      checkBadges();
+      // Day/night flips every 10 points for a fresh backdrop
+      dayTarget = (Math.floor(score / 10) % 2 === 1) ? 1 : 0;
+    }
+
+    // Circle vs the two pipe rectangles
+    if (circleRect(bird.x, bird.y, bird.r, pi.x, 0, pi.w, pi.gapY) ||
+        circleRect(bird.x, bird.y, bird.r, pi.x, pi.gapY + pi.gapH, pi.w, H - GROUND_H - pi.gapY - pi.gapH)){
+      gameOver(); return;
+    }
+  }
+  pipes = pipes.filter(pi => pi.x + pi.w > -10);
+
+  // Ground & ceiling
+  if (bird.y + bird.r >= H - GROUND_H){ bird.y = H - GROUND_H - bird.r; gameOver(); return; }
+  if (bird.y - bird.r <= 0){ bird.y = bird.r; bird.vy = 40; }
+
+  // Scrolling & ambience
+  groundX = (groundX + p.speed * dt) % 48;
+  for (const c of clouds){ c.x -= c.v * dt * .6; if (c.x < -120) { c.x = W + 120; c.y = 40 + Math.random()*(H*0.45); } }
+  dayT = lerp(dayT, dayTarget, dt * 0.8);
+
+  updateParticles(dt);
+  if (shake > 0) shake = Math.max(0, shake - dt*40);
+}
+
+function updateParticles(dt){
+  for (const pa of particles){
+    pa.life += dt;
+    pa.vy += 480 * dt;
+    pa.x += pa.vx * dt; pa.y += pa.vy * dt;
+  }
+  particles = particles.filter(pa => pa.life < pa.max);
+}
+
+/* Accurate circle-vs-rect collision */
+function circleRect(cx, cy, r, rx, ry, rw, rh){
+  const nx = clamp(cx, rx, rx + rw);
+  const ny = clamp(cy, ry, ry + rh);
+  const dx = cx - nx, dy = cy - ny;
+  return dx*dx + dy*dy < r*r * 0.92; // slight forgiveness feels fairer
+}
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+function render(t){
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+  if (shake > 0){
+    ctx.translate((Math.random()-.5)*shake, (Math.random()-.5)*shake);
+  }
+
+  drawSky(t);
+  drawClouds();
+  drawHills();
+  for (const pi of pipes) drawPipe(pi);
+  drawGround();
+  drawParticles();
+  drawBird(t);
+}
+
+/* --- sky: day↔night gradient with sun/moon and twinkling stars --- */
+const DAY_TOP=[122,215,255], DAY_BOT=[222,247,255], NIGHT_TOP=[12,18,46], NIGHT_BOT=[52,46,98];
+function drawSky(t){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, lerpColor(DAY_TOP, NIGHT_TOP, dayT));
+  g.addColorStop(1, lerpColor(DAY_BOT, NIGHT_BOT, dayT));
+  ctx.fillStyle = g;
+  ctx.fillRect(-20,-20,W+40,H+40);
+
+  // Stars fade in at night
+  if (dayT > 0.05){
+    ctx.fillStyle = "#fff";
+    for (const s of stars){
+      const a = (0.35 + 0.65*Math.abs(Math.sin(t*0.0012 + s.tw))) * dayT;
+      ctx.globalAlpha = a;
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Sun ↔ moon crossfade
+  const sx = W*0.78, sy = H*0.16;
+  ctx.globalAlpha = 1 - dayT;
+  let rg = ctx.createRadialGradient(sx,sy,8, sx,sy,60);
+  rg.addColorStop(0,"rgba(255,236,150,1)"); rg.addColorStop(.4,"rgba(255,210,90,.9)"); rg.addColorStop(1,"rgba(255,210,90,0)");
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(sx,sy,60,0,7); ctx.fill();
+  ctx.globalAlpha = dayT;
+  ctx.fillStyle = "#f3f6ff";
+  ctx.beginPath(); ctx.arc(sx,sy,24,0,7); ctx.fill();
+  ctx.fillStyle = lerpColor(NIGHT_TOP, NIGHT_TOP, 1); // crater shadow uses night sky tone
+  ctx.globalAlpha = dayT * .9;
+  ctx.beginPath(); ctx.arc(sx+9,sy-7,20,0,7); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawClouds(){
+  for (const c of clouds){
+    ctx.save();
+    ctx.translate(c.x, c.y); ctx.scale(c.s, c.s);
+    ctx.fillStyle = `rgba(255,255,255,${lerp(.85,.18,dayT)})`;
+    ctx.beginPath();
+    ctx.arc(0,0,22,0,7); ctx.arc(24,-8,18,0,7); ctx.arc(48,0,22,0,7);
+    ctx.arc(24,8,20,0,7);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/* parallax hills behind the pipes */
+function drawHills(){
+  const baseY = H - GROUND_H;
+  ctx.fillStyle = lerpColor([110,200,140],[30,52,72], dayT);
+  ctx.beginPath(); ctx.moveTo(0, baseY);
+  for (let x = 0; x <= W; x += 8){
+    ctx.lineTo(x, baseY - 38 - Math.sin(x*0.012 + 2)*26 - Math.sin(x*0.03)*8);
+  }
+  ctx.lineTo(W, baseY); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = lerpColor([84,178,118],[22,40,58], dayT);
+  ctx.beginPath(); ctx.moveTo(0, baseY);
+  for (let x = 0; x <= W; x += 8){
+    ctx.lineTo(x, baseY - 16 - Math.sin(x*0.02 + 5)*16);
+  }
+  ctx.lineTo(W, baseY); ctx.closePath(); ctx.fill();
+}
+
+function drawPipe(pi){
+  const c1 = lerpColor([67,196,99],[42,125,140], dayT);
+  const c2 = lerpColor([47,158,76],[29,91,104], dayT);
+  const lipH = 26, lipOver = 6;
+
+  function column(x, y, w, h){
+    const g = ctx.createLinearGradient(x,0,x+w,0);
+    g.addColorStop(0,c2); g.addColorStop(.35,c1); g.addColorStop(.55,"#ffffff44"); g.addColorStop(.6,c1); g.addColorStop(1,c2);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+  }
+  function lip(x, y, w){
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+    const g = ctx.createLinearGradient(x,0,x+w,0);
+    g.addColorStop(0,c2); g.addColorStop(.4,c1); g.addColorStop(.55,"#ffffff55"); g.addColorStop(.65,c1); g.addColorStop(1,c2);
+    ctx.fillStyle = g;
+    roundRect(x - lipOver, y, w + lipOver*2, lipH, 7);
+    ctx.fill();
+    ctx.restore();
+  }
+  // top pipe
+  column(pi.x, -4, pi.w, pi.gapY + 4 - lipH);
+  lip(pi.x, pi.gapY - lipH, pi.w);
+  // bottom pipe
+  const by = pi.gapY + pi.gapH;
+  lip(pi.x, by, pi.w);
+  column(pi.x, by + lipH, pi.w, H - GROUND_H - by - lipH + 4);
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+function drawGround(){
+  const y = H - GROUND_H;
+  const g = ctx.createLinearGradient(0,y,0,H);
+  g.addColorStop(0, lerpColor([222,184,108],[64,56,84], dayT));
+  g.addColorStop(1, lerpColor([196,154,84],[44,38,62], dayT));
+  ctx.fillStyle = g; ctx.fillRect(0,y,W,GROUND_H);
+  // grass lip
+  ctx.fillStyle = lerpColor([124,212,118],[40,72,86], dayT);
+  ctx.fillRect(0,y,W,12);
+  // scrolling stripes
+  ctx.fillStyle = "rgba(0,0,0,.08)";
+  for (let x = -groundX; x < W; x += 48){
+    ctx.beginPath();
+    ctx.moveTo(x, y+12); ctx.lineTo(x+24, y+12); ctx.lineTo(x+12, H); ctx.lineTo(x-12, H);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = "rgba(0,0,0,.18)";
+  ctx.fillRect(0, y+12, W, 3);
+}
+
+function drawBird(t){
+  const idleBob = (state !== STATE.PLAY) ? Math.sin(t*0.004)*7 : 0;
+  ctx.save();
+  ctx.translate(bird.x, bird.y + idleBob);
+  ctx.rotate(state === STATE.PLAY || state === STATE.OVER ? bird.rot : Math.sin(t*0.003)*0.08);
+
+  // soft drop shadow
+  ctx.save();
+  ctx.translate(2, 5); ctx.scale(1, .9);
+  ctx.fillStyle = "rgba(0,0,0,.18)";
+  ctx.beginPath(); ctx.arc(0,0,bird.r+2,0,7); ctx.fill();
+  ctx.restore();
+
+  // body
+  const bg = ctx.createRadialGradient(-5,-6,3, 0,0,bird.r+4);
+  bg.addColorStop(0,"#ffe9a3"); bg.addColorStop(.55,"#ffc83d"); bg.addColorStop(1,"#f59e1b");
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.ellipse(0,0,bird.r+3,bird.r,0,0,7); ctx.fill();
+
+  // belly
+  ctx.fillStyle = "#fff3d6";
+  ctx.beginPath(); ctx.ellipse(-2,6,bird.r*0.62,bird.r*0.45,0,0,7); ctx.fill();
+
+  // wing — flaps on tap, rests otherwise
+  const wingAng = (state === STATE.PLAY)
+      ? Math.sin((1-bird.wing)*Math.PI) * -1.1 - 0.15 + Math.sin(t*0.02)*0.05
+      : Math.sin(t*0.012)*0.45 - 0.3;
+  ctx.save();
+  ctx.translate(-4, 0); ctx.rotate(wingAng);
+  const wg = ctx.createLinearGradient(0,0,0,14);
+  wg.addColorStop(0,"#ffdf86"); wg.addColorStop(1,"#f0a626");
+  ctx.fillStyle = wg;
+  ctx.beginPath(); ctx.ellipse(-3,7,11,7,.4,0,7); ctx.fill();
+  ctx.restore();
+
+  // tail feathers
+  ctx.fillStyle = "#f0a626";
+  ctx.beginPath();
+  ctx.moveTo(-bird.r-2, -3); ctx.lineTo(-bird.r-11, -7); ctx.lineTo(-bird.r-9, 0);
+  ctx.lineTo(-bird.r-12, 4); ctx.lineTo(-bird.r-2, 4);
+  ctx.closePath(); ctx.fill();
+
+  // beak
+  ctx.fillStyle = "#ff7b3d";
+  ctx.beginPath(); ctx.moveTo(bird.r-1,-2); ctx.lineTo(bird.r+11,1); ctx.lineTo(bird.r-1,5); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#e05f23";
+  ctx.beginPath(); ctx.moveTo(bird.r-1,2); ctx.lineTo(bird.r+9,2); ctx.lineTo(bird.r-1,5); ctx.closePath(); ctx.fill();
+
+  // eye
+  ctx.fillStyle = "#fff";
+  ctx.beginPath(); ctx.arc(6,-6,5.5,0,7); ctx.fill();
+  ctx.fillStyle = "#1b2330";
+  ctx.beginPath(); ctx.arc(7.5,-6,2.6,0,7); ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath(); ctx.arc(8.4,-7,1,0,7); ctx.fill();
+
+  ctx.restore();
+}
+
+function drawParticles(){
+  for (const pa of particles){
+    ctx.globalAlpha = 1 - pa.life / pa.max;
+    ctx.fillStyle = pa.color;
+    ctx.beginPath(); ctx.arc(pa.x, pa.y, pa.size, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ============================================================
+   MAIN LOOP — rAF with clamped delta for stable physics
+   ============================================================ */
+let last = performance.now();
+function loop(now){
+  const dt = Math.min((now - last) / 1000, 1/30); // clamp big gaps (tab switch)
+  last = now;
+  if (state === STATE.PLAY) update(dt);
+  else if (state === STATE.OVER) updateParticles(dt); // let the crash burst finish
+  render(now);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ============================================================
+   INPUT & UI WIRING
+   ============================================================ */
+function press(){
+  if (state === STATE.PLAY) flap();
+}
+// Pointer covers mouse + touch + pen in one event
+canvas.addEventListener("pointerdown", e => { e.preventDefault(); press(); });
+$("hud").addEventListener("pointerdown", e => {
+  if (e.target.closest(".chip")) return; // don't flap when tapping HUD buttons
+  press();
+});
+
+window.addEventListener("keydown", e => {
+  if (e.repeat) return;
+  if (e.code === "Space" || e.code === "ArrowUp"){
+    e.preventDefault();
+    if (state === STATE.MENU) startGame();
+    else if (state === STATE.OVER) startGame();
+    else if (state === STATE.PAUSE) togglePause();
+    else press();
+  }
+  if (e.code === "KeyP" || e.code === "Escape"){
+    if (state === STATE.PLAY || state === STATE.PAUSE) togglePause();
+  }
+  if (e.code === "KeyM") toggleSound();
+});
+
+function togglePause(){
+  if (state === STATE.PLAY){
+    setState(STATE.PAUSE);
+    AudioFX.stopMusic();
+  } else if (state === STATE.PAUSE){
+    setState(STATE.PLAY);
+    last = performance.now();
+    AudioFX.startMusic();
+  }
+}
+
+function toggleSound(){
+  const on = AudioFX.toggle();
+  $("soundBtn").textContent = on ? "🔊" : "🔇";
+  if (on && state === STATE.PLAY) AudioFX.startMusic();
+}
+$("soundBtn").textContent = AudioFX.enabled ? "🔊" : "🔇";
+
+/* Buttons */
+$("playBtn").addEventListener("click", startGame);
+$("restartBtn").addEventListener("click", startGame);
+$("resumeBtn").addEventListener("click", togglePause);
+$("pauseBtn").addEventListener("click", e => { e.stopPropagation(); togglePause(); });
+$("soundBtn").addEventListener("click", e => { e.stopPropagation(); toggleSound(); });
+$("menuBtn").addEventListener("click", () => { resetRun(); setState(STATE.MENU); });
+$("quitBtn").addEventListener("click", () => { AudioFX.stopMusic(); resetRun(); setState(STATE.MENU); });
+
+/* Difficulty selector */
+document.querySelectorAll(".diff").forEach(b => {
+  if (b.dataset.diff === diffKey) { document.querySelector(".diff.sel")?.classList.remove("sel"); b.classList.add("sel"); }
+  b.addEventListener("click", () => {
+    document.querySelector(".diff.sel")?.classList.remove("sel");
+    b.classList.add("sel");
+    diffKey = b.dataset.diff;
+    Storage.set("ff_diff", diffKey);
+  });
+});
+
+/* Leaderboard panel */
+$("lbBtn").addEventListener("click", () => { renderLeaderboard(); $("lb").classList.add("open"); });
+$("lbClose").addEventListener("click", () => $("lb").classList.remove("open"));
+
+/* Auto-pause when the tab is hidden */
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && state === STATE.PLAY) togglePause();
+});
+</script>
+</body>
+</html>
